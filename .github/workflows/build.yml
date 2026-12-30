@@ -29,5 +29,6 @@ jobs:
         run: bash build-daily.sh
         env:
           GH_TOKEN: ${{ github.token }}
+          OTA_SIGNING_KEY: ${{ secrets.OTA_SIGNING_KEY }}
           FORCE_BUILD: ${{ inputs.force && '1' || '0' }}
           MIN_INTERVAL_DAYS: '3'

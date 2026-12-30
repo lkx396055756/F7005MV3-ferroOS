@@ -12,14 +12,16 @@
 ```
 ├── .github/workflows/build.yml            # GitHub Actions：每天触发，闸门限 3 天一次
 ├── build-daily.sh                         # 主脚本：拉源码 → 补丁 → 编译 → 门禁 → 发布
-├── patch/0001-f7005mv3-board-support.patch # F7005MV3 板型能力补丁（PON 光信息链路）
-└── configs/ferroos-f7005mv3.defconfig      # F7005MV3 专用编译配置
+├── patch/0001-f7005mv3-board-support.patch # F7005MV3 板型能力 + 自签 OTA 公钥补丁
+├── configs/ferroos-f7005mv3.defconfig      # F7005MV3 专用编译配置
+└── push-to-github.sh                       # 一键推送到自己的 GitHub 仓库
 ```
 
 ## 快速开始（3 步）
 
 1. 在 GitHub 上新建一个仓库（如 `你的用户名/f7005mv3-daily`），把本目录全部内容推送上去。
-2. 仓库无需配置任何 Secret：workflow 使用内置 `GITHUB_TOKEN`（`permissions: contents: write`）。
+2. **配置一个 Actions Secret**：`OTA_SIGNING_KEY` = 自签 usign 私钥全文（见下方「Web 页一键在线升级」）。
+   发布 release 使用内置 `GITHUB_TOKEN`（`permissions: contents: write`），无需额外 token。
 3. 打开仓库的 **Actions** 页确认已启用。此后每天 UTC 21:30（北京时间次日 05:30）触发，
    由脚本内的间隔闸门保证**实际编译每 3 天最多一次**，失败不重置计时、次日自动重试。
 
@@ -30,14 +32,30 @@
 | 间隔闸门 | 距上次**成功**构建未满 3 天 → 跳过（不克隆源码、不消耗编译时长）；失败不重置计时，次日自动重试 |
 | 增量检查 | 上游 main commit 与补丁指纹均无变化 → 跳过本次（不消耗编译时长） |
 | 补丁应用 | 先 `git apply --check`；上游已删除/移动的文件自动 `--exclude`；其余冲突即失败，绝不编坏固件 |
-| 版本号 | 动态取自上游 `git describe --tags`（如 `FerroOS-v6.2.2-f7005mv3`），不写死 |
+| 版本号 | 固件 OTA 版本 `6.2.<run号>`、序号 `100000 + <run号>`、build_id 为上游 commit，严格递增防回滚 |
 | 配置门禁 | 设备 `zte_f7005mv3`、PON 运行时、LAN2-4 直连 GE 驱动、USB 存储、I2C 工具等缺一即失败；Wi-Fi/FTTR/Mini-OLT 套件被拉回即失败 |
 | 产物门禁 | `fwtool` 元数据含 `zte,f7005mv3`；manifest 关键包齐全；rootfs 无 setgid/770 权限项；产物无私钥泄漏 |
-| 发布 | tag 为 `daily-<日期>-<commit>`，附 sysupgrade / initramfs / manifest / SHA256SUMS |
+| OTA 签名 | 用 `OTA_SIGNING_KEY` 签发 `ota/latest.json` + `.sig`，并用固件内置公钥反验签；未配 Secret 时跳过发布并告警 |
+| 发布 | tag 为 `daily-<日期>-<commit>`，附 sysupgrade / initramfs / manifest / SHA256SUMS；签名清单提交到 `main` |
 | 失败处理 | 自动发布 `failure-<run号>` release，附 `failure.log`（含上游 commit、磁盘/内存状态、日志尾部） |
 | 缓存 | dl / ccache / toolchain 经 `build-cache` release asset 往复，二次构建大幅提速 |
 
 **手动触发**：Actions → F7005MV3 build (every 3 days) → Run workflow，可勾选 force（突破 3 天间隔与增量闸门强制编译）。
+
+## 固件 Web 页一键在线升级
+
+补丁把自签公钥编入 `/rom/usr/share/zte-ota/keys/release-current.pub`，
+并将 `/etc/config/zte_ota` 指向本仓库 `main` 分支的 `ota/latest.json`（`mirror_mode=custom`）。
+每次成功构建后，CI 自动签发清单并指向当次 release 的 `F7005MV3-FerroOS-sysupgrade.bin`，
+光猫在 **系统设置 → 固件升级 → 检查更新** 即可看到新版本并一键下载刷写。
+
+必须满足三个条件：
+
+1. **仓库公开**——光猫需匿名访问 `ota/latest.json`、`.sig` 和 release bin，私有仓库匿名请求返回 404。
+2. **配置 `OTA_SIGNING_KEY` Secret**——内容为交付的 `ota-release.sec` 全文，私钥绝不可提交到仓库。
+3. **先手动刷一次带自签公钥的新固件**——当前设备仍内置官方 OTA 公钥，验签自签清单会失败。
+
+自签意味着设备只信任你这把私钥签发的更新，请妥善保管私钥。
 
 ## 产物下载与校验
 

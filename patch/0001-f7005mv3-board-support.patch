@@ -656,3 +656,29 @@ index 41ffcab..ca7fb13 100644
    SUPPORTED_DEVICES += zte,f7005mv3 zte,zxhn-f7005mv3
  endef
  TARGET_DEVICES += zte_f7005mv3
+diff --git a/package/zte/zte-core/files/etc/config/zte_ota b/package/zte/zte-core/files/etc/config/zte_ota
+index f2715fcf..a2536516 100644
+--- a/package/zte/zte-core/files/etc/config/zte_ota
++++ b/package/zte/zte-core/files/etc/config/zte_ota
+@@ -1,8 +1,8 @@
+ config ota 'main'
+ 	option enabled '1'
+ 	option channel 'stable'
+-	option manifest_url 'https://heroicus.github.io/ZWRT-G100S-17N3/ota/latest.json'
+-	option mirror_mode 'auto'
+-	option mirror_prefix 'https://ota.heroicus.cn/'
+-	option custom_manifest_url ''
++	option manifest_url 'https://raw.githubusercontent.com/lkx396055756/F7005MV3-ferroOS/main/ota/latest.json'
++	option mirror_mode 'custom'
++	option mirror_prefix ''
++	option custom_manifest_url 'https://raw.githubusercontent.com/lkx396055756/F7005MV3-ferroOS/main/ota/latest.json'
+ 	option check_interval_hours '4'
+diff --git a/package/zte/zte-core/files/usr/share/zte-ota/keys/release-current.pub b/package/zte/zte-core/files/usr/share/zte-ota/keys/release-current.pub
+index 63d7ca0b..2957920f 100644
+--- a/package/zte/zte-core/files/usr/share/zte-ota/keys/release-current.pub
++++ b/package/zte/zte-core/files/usr/share/zte-ota/keys/release-current.pub
+@@ -1,2 +1,2 @@
+-untrusted comment: ZWRT Official OTA Release Key
+-RWTHsYhW8nq+Aqt1t8otNAOBNUAMat5+rEq3CYv/0QBRBwuID3LHo+8n
++untrusted comment: F7005MV3 self-hosted OTA Release Key
++RWRjk9DpJmQsX7pEV1kgaYZDNpKV+5v5/zVRarTaPai/JpwpGqyKP1O+

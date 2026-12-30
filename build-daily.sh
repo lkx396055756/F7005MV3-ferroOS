@@ -12,6 +12,9 @@
 #     cron 每天触发以保证失败后次日重试，闸门负责把实际编译压在 3 天一次
 #   - 补丁应用失败（上游演进冲突）时显式失败并生成 failure.log，绝不编译坏固件
 #   - 产物多重门禁：fwtool 板型元数据、manifest 关键包、rootfs 权限、私钥泄漏
+#   - 固件 Web 页一键 OTA：自签 usign 公钥编入固件，CI 用 OTA_SIGNING_KEY
+#     签发 ota/latest.json + .sig 并发布到 main，光猫「检查更新」直接指向
+#     最新 release 的 F7005MV3-FerroOS-sysupgrade.bin
 #   - dl / ccache / toolchain 缓存经 release asset 往复（clobber 更新）
 #   - 上游或补丁有变化才发布新 release，tag 含上游版本与 commit
 #
@@ -20,6 +23,7 @@
 # 环境变量：
 #   MIN_INTERVAL_DAYS=3   构建间隔天数（默认 3）
 #   FORCE_BUILD=1         突破间隔与增量闸门，强制编译
+#   OTA_SIGNING_KEY       usign 私钥内容（GitHub Actions Secret；用于签发 OTA 清单）
 # =============================================================================
 set -euo pipefail
 umask 022
@@ -67,7 +71,7 @@ trap on_exit EXIT
 step() { echo; echo "===== $1 ====="; }
 
 # ---------------------------------------------------------------------------
-step "1/11 构建间隔闸门（每 ${MIN_INTERVAL_DAYS} 天）"
+step "1/12 构建间隔闸门（每 ${MIN_INTERVAL_DAYS} 天）"
 # cron 每天触发，但真正编译每 MIN_INTERVAL_DAYS 天最多一次。
 # 判据是「上次成功构建」的时间戳（存 build-state release 的 last-build-epoch.txt），
 # 因此：失败不会重置计时（次日自动重试）、手动 force 可随时突破闸门。
@@ -112,7 +116,7 @@ if [ "$SKIP_INTERVAL" = "1" ]; then
 fi
 
 # ---------------------------------------------------------------------------
-step "2/11 环境依赖（INSTALL_DEPS=${INSTALL_DEPS}）"
+step "2/12 环境依赖（INSTALL_DEPS=${INSTALL_DEPS}）"
 if [ "$INSTALL_DEPS" = "1" ]; then
   sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/lib/android /opt/hostedtoolcache/CodeQL || true
   sudo apt-get clean || true
@@ -142,7 +146,7 @@ else
 fi
 
 # ---------------------------------------------------------------------------
-step "3/11 拉取上游 main 最新源码"
+step "3/12 拉取上游 main 最新源码"
 git clone "$UPSTREAM_REPO" "$SRC_DIR"
 UPSTREAM_COMMIT="$(git -C "$SRC_DIR" rev-parse HEAD)"
 UPSTREAM_SHORT="$(git -C "$SRC_DIR" rev-parse --short HEAD)"
@@ -152,8 +156,17 @@ echo "上游 commit:  $UPSTREAM_COMMIT"
 echo "上游版本:     $UPSTREAM_VER"
 echo "补丁指纹:     $PATCH_HASH"
 
+# OTA 版本/序号：每次 GitHub Actions 运行严格递增，满足 zte-ota 的 SemVer 与
+# /rom/etc/zwrt_sequence 防回滚门禁（基线固件为 6.1.5 / 615）
+OTA_RUN="${GITHUB_RUN_NUMBER:-1}"
+OTA_SEQ=$((100000 + OTA_RUN))
+OTA_VER="6.2.${OTA_RUN}"
+RELEASE_TAG="daily-$(date -u +%Y%m%d)-$UPSTREAM_SHORT"
+echo "OTA 版本:     $OTA_VER (sequence=$OTA_SEQ)"
+echo "发布 tag:     $RELEASE_TAG"
+
 # ---------------------------------------------------------------------------
-step "4/11 增量检查（上游或补丁无变化则跳过）"
+step "4/12 增量检查（上游或补丁无变化则跳过）"
 LAST_COMMIT=""
 LAST_PATCH=""
 TMPSTATE="$(mktemp -d)"
@@ -178,7 +191,7 @@ if [ "$FORCE_BUILD" != "1" ] && [ "$LAST_COMMIT" = "$UPSTREAM_COMMIT" ] \
 fi
 
 # ---------------------------------------------------------------------------
-step "5/11 应用 F7005MV3 板型能力补丁（自动容忍文件漂移，冲突即失败）"
+step "5/12 应用 F7005MV3 板型能力补丁（自动容忍文件漂移，冲突即失败）"
 cd "$SRC_DIR"
 # 上游演进可能删除/移动补丁涉及的文件（如 docs/ci-workflows/build-matrix.yml
 # 在 6.2.2 被移除）；对补丁要"修改/删除"但上游已不存在的文件自动 --exclude，
@@ -211,11 +224,17 @@ else
 fi
 
 # ---------------------------------------------------------------------------
-step "6/11 配置并安装 defconfig"
+step "6/12 配置并安装 defconfig"
 # 全新 clone 必须先初始化 feeds，否则 feeds 包元数据缺失，
 # make defconfig 会静默丢弃相关包配置（如 zte-pon-runtime）
 ./scripts/feeds update -a
 ./scripts/feeds install -a
+# 将递增的 OTA 版本/序号/构建号写入镜像 /rom/etc/，供设备端 zte-ota 比对
+BASE_ETC="$SRC_DIR/target/linux/zte/zx279133/base-files/etc"
+printf '%s\n' "$OTA_VER"         > "$BASE_ETC/zwrt_version"
+printf '%s\n' "$OTA_SEQ"         > "$BASE_ETC/zwrt_sequence"
+printf '%s\n' "$UPSTREAM_COMMIT" > "$BASE_ETC/zwrt_build"
+
 cp "$DEFCONFIG_FILE" .config
 # 版本号跟随上游（defconfig 中的静态值仅作兜底）
 sed -i '/^CONFIG_VERSION_CODE=/d' .config
@@ -248,7 +267,7 @@ fi
 echo "配置门禁通过"
 
 # ---------------------------------------------------------------------------
-step "7/11 恢复构建缓存（dl / ccache / toolchain）"
+step "7/12 恢复构建缓存（dl / ccache / toolchain）"
 export CCACHE_DIR="$BUILD_DIR/.ccache"
 mkdir -p dl "$CCACHE_DIR"
 if [ -n "${GH_TOKEN:-}" ] && [ -n "${GITHUB_REPOSITORY:-}" ]; then
@@ -269,17 +288,17 @@ fi
 ccache -M 5G || true
 
 # ---------------------------------------------------------------------------
-step "8/11 下载源码包"
+step "8/12 下载源码包"
 make -j4 download
 
 # ---------------------------------------------------------------------------
-step "9/11 编译固件"
+step "9/12 编译固件"
 df -h .; free -h
 jobs="$(nproc)"
 make -j"$jobs" || make -j1 V=s
 
 # ---------------------------------------------------------------------------
-step "10/11 产物门禁校验"
+step "10/12 产物门禁校验"
 cd "$BUILD_DIR"
 bin="$SRC_DIR/bin/targets/zte/zx279133"
 ls -l "$bin"
@@ -314,7 +333,70 @@ if grep -rqa 'PRIVATE KEY' "$OUT"; then fail_gate "产物泄漏私钥"; fi
 echo "产物门禁全部通过"
 
 # ---------------------------------------------------------------------------
-step "11/11 保存缓存并发布 release"
+step "11/12 生成并验签 OTA 清单（固件 Web 页一键更新）"
+OTA_DIR="$BUILD_DIR/ota"
+rm -rf "$OTA_DIR"; mkdir -p "$OTA_DIR"
+FW_BIN="$OUT/F7005MV3-FerroOS-sysupgrade.bin"
+FW_SHA="$(sha256sum "$FW_BIN" | awk '{print $1}')"
+FW_SIZE="$(wc -c < "$FW_BIN" | tr -d ' ')"
+FW_URL="https://github.com/${GITHUB_REPOSITORY:-lkx396055756/F7005MV3-ferroOS}/releases/download/${RELEASE_TAG}/F7005MV3-FerroOS-sysupgrade.bin"
+OTA_EXPIRES=$(( $(date -u +%s) + 31536000 ))
+OTA_NOW="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+
+python3 - "$OTA_DIR/latest.json" "$OTA_VER" "$OTA_SEQ" "$UPSTREAM_COMMIT" \
+    "$OTA_EXPIRES" "$OTA_NOW" "$FW_URL" "$FW_SHA" "$FW_SIZE" <<'PY'
+import json, sys
+path, ver, seq, build_id, expires, now, url, sha, size = sys.argv[1:]
+manifest = {
+    "schema": "zwrt-ota-manifest/v1",
+    "generated_at": now,
+    "channels": {
+        "stable": {
+            "release_sequence": int(seq),
+            "expires_at": int(expires),
+            "build_id": build_id,
+            "version": ver,
+            "published_at": now,
+            "notes": "F7005MV3 self-hosted FerroOS build; signed by repository OTA key.",
+            "min_version": "1.0.0",
+            "boards": {
+                "zte,f7005mv3": {
+                    "filename": "F7005MV3-FerroOS-sysupgrade.bin",
+                    "size": int(size),
+                    "sha256": sha,
+                    "compat_version": "1.0",
+                    "url": url,
+                }
+            },
+        },
+        "beta": None,
+    },
+}
+with open(path, "w", encoding="utf-8") as f:
+    json.dump(manifest, f, ensure_ascii=False, indent=2)
+    f.write("\n")
+PY
+
+OTA_READY=0
+if [ -n "${OTA_SIGNING_KEY:-}" ]; then
+  OTA_SEC="$(mktemp)"; chmod 600 "$OTA_SEC"
+  printf '%s\n' "$OTA_SIGNING_KEY" > "$OTA_SEC"
+  "$SRC_DIR/staging_dir/host/bin/usign" -S \
+      -m "$OTA_DIR/latest.json" -s "$OTA_SEC" \
+      -x "$OTA_DIR/latest.json.sig" -c "F7005MV3 OTA signature"
+  rm -f "$OTA_SEC"
+  "$SRC_DIR/staging_dir/host/bin/usign" -V \
+      -p "$SRC_DIR/package/zte/zte-core/files/usr/share/zte-ota/keys/release-current.pub" \
+      -m "$OTA_DIR/latest.json" -x "$OTA_DIR/latest.json.sig" \
+    || fail_gate "OTA 签名与固件内置公钥不匹配（检查 OTA_SIGNING_KEY）"
+  echo "OTA 清单已签名，且与固件内置公钥验签通过"
+  OTA_READY=1
+else
+  echo "::warning::未配置 OTA_SIGNING_KEY，跳过签名清单发布；Web 页「检查更新」暂不可用"
+fi
+
+# ---------------------------------------------------------------------------
+step "12/12 保存缓存并发布 release"
 if [ -n "${GH_TOKEN:-}" ] && [ -n "${GITHUB_REPOSITORY:-}" ]; then
   ccache -s || true
   tar -cf /tmp/dl-cache.tar -C "$SRC_DIR/dl" . && echo "dl 缓存: $(du -h /tmp/dl-cache.tar | cut -f1)"
@@ -339,7 +421,7 @@ if [ -n "${GH_TOKEN:-}" ] && [ -n "${GITHUB_REPOSITORY:-}" ]; then
     "$BUILD_DIR/last-build-epoch.txt" \
     --repo "$GITHUB_REPOSITORY" --clobber || echo '状态上传失败（非致命）'
 
-  tag="daily-$(date -u +%Y%m%d)-$UPSTREAM_SHORT"
+  tag="$RELEASE_TAG"
   gh release create "$tag" "$OUT"/F7005MV3-FerroOS-sysupgrade.bin \
       "$OUT"/F7005MV3-FerroOS-initramfs.itb "$OUT"/F7005MV3-FerroOS.manifest \
       "$OUT"/SHA256SUMS.txt \
@@ -352,6 +434,29 @@ if [ -n "${GH_TOKEN:-}" ] && [ -n "${GITHUB_REPOSITORY:-}" ]; then
 - 补丁指纹: $PATCH_HASH
 - ⚠️ 未做真机测试。刷机前务必先全片备份并复制到电脑；F7005MV3 无 rescue 分区，中途断电会变砖。"
   echo "已发布 release: $tag"
+
+  if [ "${OTA_READY:-0}" = "1" ]; then
+    publish_ota_file() {
+      local remote="$1" local_file="$2" msg="$3" b64 existing sha=""
+      b64="$(base64 -w0 "$local_file")"
+      existing="$(gh api "repos/$GITHUB_REPOSITORY/contents/$remote" \
+                    --jq '.sha' 2>/dev/null || true)"
+      if printf '%s' "$existing" | grep -Eq '^[0-9a-f]{40}$'; then sha="$existing"; fi
+      if [ -n "$sha" ]; then
+        gh api -X PUT "repos/$GITHUB_REPOSITORY/contents/$remote" \
+          -f message="$msg" -f content="$b64" -f sha="$sha" -f branch=main >/dev/null
+      else
+        gh api -X PUT "repos/$GITHUB_REPOSITORY/contents/$remote" \
+          -f message="$msg" -f content="$b64" -f branch=main >/dev/null
+      fi
+    }
+    # 先推签名再推清单，确保客户端取到新清单时签名已就位
+    publish_ota_file "ota/latest.json.sig" "$OTA_DIR/latest.json.sig" \
+      "OTA: signature for $RELEASE_TAG"
+    publish_ota_file "ota/latest.json" "$OTA_DIR/latest.json" \
+      "OTA: manifest for $RELEASE_TAG ($OTA_VER)"
+    echo "已发布签名 OTA 清单: ota/latest.json（指向 $FW_URL）"
+  fi
 else
   echo "本地构建完成，产物在: $BUILD_DIR/$OUT"
   ls -l "$OUT"
