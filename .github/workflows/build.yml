@@ -1,16 +1,9 @@
-name: F7005MV3 build (every 3 days)
+name: F7005MV3 build (manual)
 
 on:
-  schedule:
-    # 每天 UTC 21:30（北京时间次日 05:30）触发，由 build-daily.sh 内的间隔闸门
-    # 保证实际编译每 3 天最多一次；失败不重置计时，次日自动重试。
-    - cron: '30 21 * * *'
+  # 仅手动触发：打开 Actions → F7005MV3 build (manual) → Run workflow
+  # 不再定时自动运行，避免消耗私有仓库 Actions 配额
   workflow_dispatch:
-    inputs:
-      force:
-        description: '突破间隔与增量闸门，强制编译'
-        type: boolean
-        default: false
 
 permissions:
   contents: write
@@ -29,5 +22,5 @@ jobs:
         run: bash build-daily.sh
         env:
           GH_TOKEN: ${{ github.token }}
-          FORCE_BUILD: ${{ inputs.force && '1' || '0' }}
-          MIN_INTERVAL_DAYS: '3'
+          # 手动点一次就真编译一次，不受 3 天间隔与增量检查拦截
+          FORCE_BUILD: '1'
