@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # =============================================================================
-# F7005MV3 FerroOS 每日自动构建
+# F7005MV3 FerroOS 自动构建（默认每 3 天一次）
 #
 # 以 Heroicus/FerroOS 上游 main 最新源码为基础，应用 F7005MV3 板型能力补丁
 # （PON 光信息链路 + OTA 布局硬校验），编译 sysupgrade 与 initramfs 固件，
@@ -8,6 +8,8 @@
 #
 # 设计要点：
 #   - 只跟随上游 main 最新 commit；上游与补丁均无变化时自动跳过（省配额）
+#   - 构建间隔闸门：距上次「成功」构建未满 MIN_INTERVAL_DAYS 天即跳过；
+#     cron 每天触发以保证失败后次日重试，闸门负责把实际编译压在 3 天一次
 #   - 补丁应用失败（上游演进冲突）时显式失败并生成 failure.log，绝不编译坏固件
 #   - 产物多重门禁：fwtool 板型元数据、manifest 关键包、rootfs 权限、私钥泄漏
 #   - dl / ccache / toolchain 缓存经 release asset 往复（clobber 更新）
@@ -15,6 +17,9 @@
 #
 # 用法（GitHub Actions）：bash build-daily.sh   （见 .github/workflows/build.yml）
 # 用法（本地）：         INSTALL_DEPS=0 FORCE_BUILD=1 bash build-daily.sh
+# 环境变量：
+#   MIN_INTERVAL_DAYS=3   构建间隔天数（默认 3）
+#   FORCE_BUILD=1         突破间隔与增量闸门，强制编译
 # =============================================================================
 set -euo pipefail
 umask 022
@@ -30,6 +35,8 @@ STATE_RELEASE="build-state"
 CACHE_RELEASE="build-cache"
 FORCE_BUILD="${FORCE_BUILD:-0}"
 INSTALL_DEPS="${INSTALL_DEPS:-1}"
+# 构建间隔闸门：距上次「成功」构建未满 N 天就跳过（cron 仍每天触发，闸门保证精确间隔）
+MIN_INTERVAL_DAYS="${MIN_INTERVAL_DAYS:-3}"
 LOG="$BUILD_DIR/build-full.log"
 
 exec > >(tee -a "$LOG") 2>&1
@@ -60,7 +67,52 @@ trap on_exit EXIT
 step() { echo; echo "===== $1 ====="; }
 
 # ---------------------------------------------------------------------------
-step "0/9 环境依赖（INSTALL_DEPS=${INSTALL_DEPS}）"
+step "1/11 构建间隔闸门（每 ${MIN_INTERVAL_DAYS} 天）"
+# cron 每天触发，但真正编译每 MIN_INTERVAL_DAYS 天最多一次。
+# 判据是「上次成功构建」的时间戳（存 build-state release 的 last-build-epoch.txt），
+# 因此：失败不会重置计时（次日自动重试）、手动 force 可随时突破闸门。
+SKIP_INTERVAL=0
+if [ "$FORCE_BUILD" = "1" ]; then
+  echo "FORCE_BUILD=1，跳过间隔闸门"
+elif [ -z "${GH_TOKEN:-}" ] || [ -z "${GITHUB_REPOSITORY:-}" ]; then
+  echo "本地模式（无 GH_TOKEN/GITHUB_REPOSITORY），跳过间隔闸门"
+else
+  TMPEPOCH="$(mktemp -d)"
+  if gh release download "$STATE_RELEASE" --repo "$GITHUB_REPOSITORY" \
+       --pattern 'last-build-epoch.txt' --dir "$TMPEPOCH" 2>/dev/null \
+     && [ -s "$TMPEPOCH/last-build-epoch.txt" ]; then
+    LAST_EPOCH="$(tr -d '[:space:]' < "$TMPEPOCH/last-build-epoch.txt")"
+    if printf '%s' "$LAST_EPOCH" | grep -Eq '^[0-9]+$'; then
+      NOW_EPOCH="$(date -u +%s)"
+      ELAPSED=$(( NOW_EPOCH - LAST_EPOCH ))
+      NEED=$(( MIN_INTERVAL_DAYS * 86400 ))
+      if [ "$ELAPSED" -ge 0 ] && [ "$ELAPSED" -lt "$NEED" ]; then
+        LEFT_H=$(( (NEED - ELAPSED + 3599) / 3600 ))
+        echo "距上次成功构建 $(( ELAPSED / 86400 )) 天 $(( (ELAPSED % 86400) / 3600 )) 小时，"
+        echo "未满 ${MIN_INTERVAL_DAYS} 天（约 ${LEFT_H} 小时后可构建），跳过本次构建。"
+        SKIP_INTERVAL=1
+      else
+        echo "距上次成功构建 $(( ELAPSED / 86400 )) 天，已满足 ${MIN_INTERVAL_DAYS} 天间隔，继续构建。"
+      fi
+    else
+      echo "last-build-epoch.txt 内容非法（'$LAST_EPOCH'），忽略闸门继续构建。"
+    fi
+  else
+    echo "无 build-state 时间戳（首次运行或状态缺失），继续构建。"
+  fi
+  rm -rf "$TMPEPOCH"
+fi
+if [ "$SKIP_INTERVAL" = "1" ]; then
+  if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+    echo "距上次成功构建未满 ${MIN_INTERVAL_DAYS} 天，本次跳过（不编译、不发布）。" \
+      >> "$GITHUB_STEP_SUMMARY"
+  fi
+  trap - EXIT
+  exit 0
+fi
+
+# ---------------------------------------------------------------------------
+step "2/11 环境依赖（INSTALL_DEPS=${INSTALL_DEPS}）"
 if [ "$INSTALL_DEPS" = "1" ]; then
   sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/lib/android /opt/hostedtoolcache/CodeQL || true
   sudo apt-get clean || true
@@ -90,7 +142,7 @@ else
 fi
 
 # ---------------------------------------------------------------------------
-step "1/9 拉取上游 main 最新源码"
+step "3/11 拉取上游 main 最新源码"
 git clone "$UPSTREAM_REPO" "$SRC_DIR"
 UPSTREAM_COMMIT="$(git -C "$SRC_DIR" rev-parse HEAD)"
 UPSTREAM_SHORT="$(git -C "$SRC_DIR" rev-parse --short HEAD)"
@@ -101,7 +153,7 @@ echo "上游版本:     $UPSTREAM_VER"
 echo "补丁指纹:     $PATCH_HASH"
 
 # ---------------------------------------------------------------------------
-step "2/9 增量检查（上游或补丁无变化则跳过）"
+step "4/11 增量检查（上游或补丁无变化则跳过）"
 LAST_COMMIT=""
 LAST_PATCH=""
 TMPSTATE="$(mktemp -d)"
@@ -126,7 +178,7 @@ if [ "$FORCE_BUILD" != "1" ] && [ "$LAST_COMMIT" = "$UPSTREAM_COMMIT" ] \
 fi
 
 # ---------------------------------------------------------------------------
-step "3/9 应用 F7005MV3 板型能力补丁（自动容忍文件漂移，冲突即失败）"
+step "5/11 应用 F7005MV3 板型能力补丁（自动容忍文件漂移，冲突即失败）"
 cd "$SRC_DIR"
 # 上游演进可能删除/移动补丁涉及的文件（如 docs/ci-workflows/build-matrix.yml
 # 在 6.2.2 被移除）；对补丁要"修改/删除"但上游已不存在的文件自动 --exclude，
@@ -159,7 +211,7 @@ else
 fi
 
 # ---------------------------------------------------------------------------
-step "4/9 配置并安装 defconfig"
+step "6/11 配置并安装 defconfig"
 # 全新 clone 必须先初始化 feeds，否则 feeds 包元数据缺失，
 # make defconfig 会静默丢弃相关包配置（如 zte-pon-runtime）
 ./scripts/feeds update -a
@@ -196,7 +248,7 @@ fi
 echo "配置门禁通过"
 
 # ---------------------------------------------------------------------------
-step "5/9 恢复构建缓存（dl / ccache / toolchain）"
+step "7/11 恢复构建缓存（dl / ccache / toolchain）"
 export CCACHE_DIR="$BUILD_DIR/.ccache"
 mkdir -p dl "$CCACHE_DIR"
 if [ -n "${GH_TOKEN:-}" ] && [ -n "${GITHUB_REPOSITORY:-}" ]; then
@@ -217,17 +269,17 @@ fi
 ccache -M 5G || true
 
 # ---------------------------------------------------------------------------
-step "6/9 下载源码包"
+step "8/11 下载源码包"
 make -j4 download
 
 # ---------------------------------------------------------------------------
-step "7/9 编译固件"
+step "9/11 编译固件"
 df -h .; free -h
 jobs="$(nproc)"
 make -j"$jobs" || make -j1 V=s
 
 # ---------------------------------------------------------------------------
-step "8/9 产物门禁校验"
+step "10/11 产物门禁校验"
 cd "$BUILD_DIR"
 bin="$SRC_DIR/bin/targets/zte/zx279133"
 ls -l "$bin"
@@ -262,7 +314,7 @@ if grep -rqa 'PRIVATE KEY' "$OUT"; then fail_gate "产物泄漏私钥"; fi
 echo "产物门禁全部通过"
 
 # ---------------------------------------------------------------------------
-step "9/9 保存缓存并发布 release"
+step "11/11 保存缓存并发布 release"
 if [ -n "${GH_TOKEN:-}" ] && [ -n "${GITHUB_REPOSITORY:-}" ]; then
   ccache -s || true
   tar -cf /tmp/dl-cache.tar -C "$SRC_DIR/dl" . && echo "dl 缓存: $(du -h /tmp/dl-cache.tar | cut -f1)"
@@ -279,9 +331,12 @@ if [ -n "${GH_TOKEN:-}" ] && [ -n "${GITHUB_REPOSITORY:-}" ]; then
   # 状态与固件发布
   echo "$UPSTREAM_COMMIT" > "$BUILD_DIR/last-commit.txt"
   echo "$PATCH_HASH"     > "$BUILD_DIR/patch-hash.txt"
+  # 仅成功构建才写时间戳：失败不重置间隔，次日自动重试
+  date -u +%s           > "$BUILD_DIR/last-build-epoch.txt"
   gh release create "$STATE_RELEASE" --repo "$GITHUB_REPOSITORY" \
     --title 'Build state' --notes 'Last-built upstream commit & patch hash.' 2>/dev/null || true
   gh release upload "$STATE_RELEASE" "$BUILD_DIR/last-commit.txt" "$BUILD_DIR/patch-hash.txt" \
+    "$BUILD_DIR/last-build-epoch.txt" \
     --repo "$GITHUB_REPOSITORY" --clobber || echo '状态上传失败（非致命）'
 
   tag="daily-$(date -u +%Y%m%d)-$UPSTREAM_SHORT"
@@ -290,7 +345,7 @@ if [ -n "${GH_TOKEN:-}" ] && [ -n "${GITHUB_REPOSITORY:-}" ]; then
       "$OUT"/SHA256SUMS.txt \
     --repo "$GITHUB_REPOSITORY" \
     --title "F7005MV3 FerroOS $UPSTREAM_VER ($UPSTREAM_SHORT)" \
-    --notes "ZTE ZXHN F7005MV3（ZX279133）每日自动构建。
+    --notes "ZTE ZXHN F7005MV3（ZX279133）自动构建（每 ${MIN_INTERVAL_DAYS} 天）。
 - 上游: Heroicus/FerroOS main @ $UPSTREAM_COMMIT（$UPSTREAM_VER）
 - F7005MV3 板型能力补丁已应用：PON 光信息链路（I2C DDM → API → Web）、OTA 分区布局硬校验（16 MiB kernel @ 0x00700000 + 233 MiB UBI @ 0x01700000，跨板镜像直接拒绝）
 - 产物门禁: fwtool 板型元数据 / manifest 关键包 / rootfs 权限 / 私钥泄漏 检查全部通过

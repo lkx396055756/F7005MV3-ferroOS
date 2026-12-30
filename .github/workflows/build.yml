@@ -1,13 +1,14 @@
-name: Daily F7005MV3 build
+name: F7005MV3 build (every 3 days)
 
 on:
   schedule:
-    # 每天 UTC 21:30（北京时间次日 05:30），上游有新提交才实际编译发布
+    # 每天 UTC 21:30（北京时间次日 05:30）触发，由 build-daily.sh 内的间隔闸门
+    # 保证实际编译每 3 天最多一次；失败不重置计时，次日自动重试。
     - cron: '30 21 * * *'
   workflow_dispatch:
     inputs:
       force:
-        description: '上游无变化也强制编译'
+        description: '突破间隔与增量闸门，强制编译'
         type: boolean
         default: false
 
@@ -15,7 +16,7 @@ permissions:
   contents: write
 
 concurrency:
-  group: f7005mv3-daily
+  group: f7005mv3-build
   cancel-in-progress: true
 
 jobs:
@@ -29,3 +30,4 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           FORCE_BUILD: ${{ inputs.force && '1' || '0' }}
+          MIN_INTERVAL_DAYS: '3'
