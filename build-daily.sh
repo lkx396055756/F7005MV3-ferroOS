@@ -156,19 +156,61 @@ echo "上游 commit:  $UPSTREAM_COMMIT"
 echo "上游版本:     $UPSTREAM_VER"
 echo "补丁指纹:     $PATCH_HASH"
 
-# OTA 版本/序号：前两段跟随上游 tag 的 major.minor，第三段取 GitHub Actions 运行号；
-# 上游从 v6.2.x 升到 v6.3.x 时，OTA 版本自动从 6.2.<run号> 进入 6.3.<run号>，
-# 且按运行号严格递增，满足 zte-ota 的 SemVer 与 /rom/etc/zwrt_sequence 防回滚门禁
-# （基线固件为 6.1.5 / 615）
+# OTA 版本/序号：前两段跟随上游 tag 的 major.minor（v6.2.x → v6.3.x 自动进段），
+# 第三段与 release_sequence 均取 main 分支当前 ota/latest.json 的值 +1，
+# 保证每次成功构建严格高于线上版本，避免 GITHUB_RUN_NUMBER 跳号或重跑导致同号撞车，
+# 满足 zte-ota 的 SemVer 与 /rom/etc/zwrt_sequence 防回滚门禁（基线固件为 6.1.5 / 615）。
 OTA_RUN="${GITHUB_RUN_NUMBER:-1}"
-OTA_SEQ=$((100000 + OTA_RUN))
+RELEASE_TAG="daily-$(date -u +%Y%m%d)-$UPSTREAM_SHORT"
 UPSTREAM_MAJOR_MINOR="$(printf '%s\n' "$UPSTREAM_VER" | sed -nE 's/^v?([0-9]+\.[0-9]+)([.-]|$).*/\1/p' | head -n 1)"
 if [ -z "$UPSTREAM_MAJOR_MINOR" ]; then
   echo "::warning::无法从上游版本 '$UPSTREAM_VER' 解析 major.minor，回退使用 6.2"
   UPSTREAM_MAJOR_MINOR="6.2"
 fi
-OTA_VER="${UPSTREAM_MAJOR_MINOR}.${OTA_RUN}"
-RELEASE_TAG="daily-$(date -u +%Y%m%d)-$UPSTREAM_SHORT"
+
+OTA_NEXT="$(python3 - "${GITHUB_REPOSITORY:-}" "$UPSTREAM_MAJOR_MINOR" "$OTA_RUN" <<'PY'
+import base64, json, subprocess, sys, urllib.request
+repo, major_minor, run_no = sys.argv[1:4]
+
+def sem_tuple(raw):
+    parts = [int(x) for x in str(raw).strip().lstrip("vV").split(".")]
+    while len(parts) < 3:
+        parts.append(0)
+    return tuple(parts[:3])
+
+raw = ""
+if repo:
+    try:
+        b64 = subprocess.check_output(
+            ["gh", "api", f"repos/{repo}/contents/ota/latest.json", "--jq", ".content"],
+            stderr=subprocess.DEVNULL, text=True, timeout=20).strip()
+        raw = base64.b64decode(b64).decode("utf-8")
+    except Exception:
+        try:
+            with urllib.request.urlopen(
+                f"https://raw.githubusercontent.com/{repo}/main/ota/latest.json", timeout=20) as r:
+                raw = r.read().decode("utf-8")
+        except Exception:
+            raw = ""
+try:
+    stable = json.loads(raw)["channels"]["stable"]
+    seq = int(stable["release_sequence"])
+    last = sem_tuple(stable["version"])
+    mm = tuple(int(x) for x in major_minor.split("."))
+    nxt = (mm[0], mm[1], last[2] + 1)
+    if nxt <= last:
+        nxt = (last[0], last[1], last[2] + 1)
+except Exception:
+    seq, nxt = 100000, (tuple(int(x) for x in major_minor.split("."))[0],
+                        tuple(int(x) for x in major_minor.split("."))[1], 1)
+print(f"{seq + 1} {'.'.join(map(str, nxt))}")
+PY
+)" || {
+  echo "::warning::读取线上 ota/latest.json 失败，回退按运行号生成版本"
+  OTA_NEXT="$((100000 + OTA_RUN)) ${UPSTREAM_MAJOR_MINOR}.${OTA_RUN}"
+}
+OTA_SEQ="$(printf '%s\n' "$OTA_NEXT" | awk '{print $1}')"
+OTA_VER="$(printf '%s\n' "$OTA_NEXT" | awk '{print $2}')"
 echo "OTA 版本:     $OTA_VER (sequence=$OTA_SEQ，上游段=$UPSTREAM_MAJOR_MINOR)"
 echo "发布 tag:     $RELEASE_TAG"
 

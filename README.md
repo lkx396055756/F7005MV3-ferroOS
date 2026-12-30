@@ -37,7 +37,7 @@
 | 间隔闸门 | 距上次**成功**构建未满 3 天 → 跳过（不克隆源码、不消耗编译时长）；失败不重置计时，次日自动重试 |
 | 增量检查 | 上游 main commit 与补丁指纹均无变化 → 跳过本次（不消耗编译时长） |
 | 补丁应用 | 先 `git apply --check`；上游已删除/移动的文件自动 `--exclude`；其余冲突即失败，绝不编坏固件 |
-| 版本号 | 固件 OTA 版本 `<上游 major.minor>.<run号>`（跟随上游 tag 自动进段，如上游 `v6.3.1` → `6.3.<run号>`）、序号 `100000 + <run号>`、build_id 为上游 commit，严格递增防回滚 |
+| 版本号 | 固件 OTA 版本 `<上游 major.minor>.<线上第三段+1>`、序号 `线上 release_sequence + 1`（从 `main` 分支 `ota/latest.json` 读取）、build_id 为上游 commit；前两段跟随上游 tag 自动进段（如 `v6.3.1` → `6.3.x`），每次构建严格高于线上版本，避免同号撞车 |
 | 配置门禁 | 设备 `zte_f7005mv3`、PON 运行时、LAN2-4 直连 GE 驱动、USB 存储、I2C 工具等缺一即失败；Wi-Fi/FTTR/Mini-OLT 套件被拉回即失败 |
 | 产物门禁 | `fwtool` 元数据含 `zte,f7005mv3`；manifest 关键包齐全；rootfs 无 setgid/770 权限项；产物无私钥泄漏 |
 | OTA 签名 | 用 `OTA_SIGNING_KEY` 签发 `ota/latest.json` + `.sig`，并用固件内置公钥反验签；未配 Secret 时跳过发布并告警 |
