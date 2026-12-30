@@ -18,7 +18,8 @@
 ├── build-daily.sh                         # 主脚本：拉源码 → 补丁 → 编译 → 门禁 → 发布
 ├── patch/0001-f7005mv3-board-support.patch # F7005MV3 板型能力 + 自签 OTA 公钥补丁
 ├── configs/ferroos-f7005mv3.defconfig      # F7005MV3 专用编译配置
-└── push-to-github.sh                       # 一键推送到自己的 GitHub 仓库
+├── push-to-github.sh                       # 一键推送到自己的 GitHub 仓库
+└── LICENSE                                 # GPL-2.0-only 开源协议
 ```
 
 ## 快速开始（3 步）
@@ -88,3 +89,12 @@ INSTALL_DEPS=0 FORCE_BUILD=1 bash build-daily.sh
   尽量少触碰上游其它代码，降低上游漂移导致的冲突概率。
 - 上游大改（重命名文件、重构 zte-rs）导致补丁无法应用时，Actions 会失败并给出冲突文件清单；
   此时需要人工把补丁移植到新结构后重新推送。
+
+## 开源协议
+
+本仓库代码与补丁采用 **GNU General Public License v2.0 only（GPL-2.0-only）**，
+与上游 [Heroicus/FerroOS](https://github.com/Heroicus/FerroOS) 保持一致，全文见 [LICENSE](LICENSE)。
+
+按 GPL-2.0 第 11、12 条，本软件按「现状」提供，不提供任何明示或默示担保；
+文首的「免责声明」是风险与无担保提示，不构成对 GPL-2.0 所授予权利的额外限制。
+固件涉及底层闪存写入，刷机前请务必完成全片备份并自行评估风险。
