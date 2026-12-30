@@ -1,0 +1,6 @@
+.ccache/
+src/
+out-f7005mv3/
+build-full.log
+failure.log
+*.zip

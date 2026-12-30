@@ -1,0 +1,31 @@
+name: Daily F7005MV3 build
+
+on:
+  schedule:
+    # 每天 UTC 21:30（北京时间次日 05:30），上游有新提交才实际编译发布
+    - cron: '30 21 * * *'
+  workflow_dispatch:
+    inputs:
+      force:
+        description: '上游无变化也强制编译'
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: f7005mv3-daily
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build F7005MV3 (latest FerroOS main)
+        run: bash build-daily.sh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FORCE_BUILD: ${{ inputs.force && '1' || '0' }}
