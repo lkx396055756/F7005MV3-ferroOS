@@ -229,11 +229,11 @@ step "6/12 配置并安装 defconfig"
 # make defconfig 会静默丢弃相关包配置（如 zte-pon-runtime）
 ./scripts/feeds update -a
 ./scripts/feeds install -a
-# 将递增的 OTA 版本/序号/构建号写入镜像 /rom/etc/，供设备端 zte-ota 比对
+# 将递增的 OTA 版本/序号写入镜像 /rom/etc/，供设备端 zte-ota 比对；
+# /rom/etc/zwrt_build 由 zte-core 自动写入上游 commit SHA，不在此重复创建。
 BASE_ETC="$SRC_DIR/target/linux/zte/zx279133/base-files/etc"
-printf '%s\n' "$OTA_VER"         > "$BASE_ETC/zwrt_version"
-printf '%s\n' "$OTA_SEQ"         > "$BASE_ETC/zwrt_sequence"
-printf '%s\n' "$UPSTREAM_COMMIT" > "$BASE_ETC/zwrt_build"
+printf '%s\n' "$OTA_VER" > "$BASE_ETC/zwrt_version"
+printf '%s\n' "$OTA_SEQ" > "$BASE_ETC/zwrt_sequence"
 
 cp "$DEFCONFIG_FILE" .config
 # 版本号跟随上游（defconfig 中的静态值仅作兜底）
