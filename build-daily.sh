@@ -161,7 +161,7 @@ echo "补丁指纹:     $PATCH_HASH"
 # 保证每次成功构建严格高于线上版本，避免 GITHUB_RUN_NUMBER 跳号或重跑导致同号撞车，
 # 满足 zte-ota 的 SemVer 与 /rom/etc/zwrt_sequence 防回滚门禁（基线固件为 6.1.5 / 615）。
 OTA_RUN="${GITHUB_RUN_NUMBER:-1}"
-RELEASE_TAG="daily-$(date -u +%Y%m%d)-$UPSTREAM_SHORT"
+RELEASE_TAG="daily-$(date -u +%Y%m%d)-$UPSTREAM_SHORT-r${OTA_RUN}"
 UPSTREAM_MAJOR_MINOR="$(printf '%s\n' "$UPSTREAM_VER" | sed -nE 's/^v?([0-9]+\.[0-9]+)([.-]|$).*/\1/p' | head -n 1)"
 if [ -z "$UPSTREAM_MAJOR_MINOR" ]; then
   echo "::warning::无法从上游版本 '$UPSTREAM_VER' 解析 major.minor，回退使用 6.2"

@@ -41,7 +41,7 @@
 | 配置门禁 | 设备 `zte_f7005mv3`、PON 运行时、LAN2-4 直连 GE 驱动、USB 存储、I2C 工具等缺一即失败；Wi-Fi/FTTR/Mini-OLT 套件被拉回即失败 |
 | 产物门禁 | `fwtool` 元数据含 `zte,f7005mv3`；manifest 关键包齐全；rootfs 无 setgid/770 权限项；产物无私钥泄漏 |
 | OTA 签名 | 用 `OTA_SIGNING_KEY` 签发 `ota/latest.json` + `.sig`，并用固件内置公钥反验签；未配 Secret 时跳过发布并告警 |
-| 发布 | tag 为 `daily-<日期>-<commit>`，附 sysupgrade / initramfs / manifest / SHA256SUMS；签名清单提交到 `main` |
+| 发布 | tag 为 `daily-<日期>-<commit>-r<run号>`（带运行号避免同日重跑撞 tag），附 sysupgrade / initramfs / manifest / SHA256SUMS；签名清单提交到 `main` |
 | 失败处理 | 自动发布 `failure-<run号>` release，附 `failure.log`（含上游 commit、磁盘/内存状态、日志尾部） |
 | 缓存 | dl / ccache / toolchain 经 `build-cache` release asset 往复，二次构建大幅提速 |
 
