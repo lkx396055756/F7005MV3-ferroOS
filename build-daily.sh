@@ -156,13 +156,20 @@ echo "上游 commit:  $UPSTREAM_COMMIT"
 echo "上游版本:     $UPSTREAM_VER"
 echo "补丁指纹:     $PATCH_HASH"
 
-# OTA 版本/序号：每次 GitHub Actions 运行严格递增，满足 zte-ota 的 SemVer 与
-# /rom/etc/zwrt_sequence 防回滚门禁（基线固件为 6.1.5 / 615）
+# OTA 版本/序号：前两段跟随上游 tag 的 major.minor，第三段取 GitHub Actions 运行号；
+# 上游从 v6.2.x 升到 v6.3.x 时，OTA 版本自动从 6.2.<run号> 进入 6.3.<run号>，
+# 且按运行号严格递增，满足 zte-ota 的 SemVer 与 /rom/etc/zwrt_sequence 防回滚门禁
+# （基线固件为 6.1.5 / 615）
 OTA_RUN="${GITHUB_RUN_NUMBER:-1}"
 OTA_SEQ=$((100000 + OTA_RUN))
-OTA_VER="6.2.${OTA_RUN}"
+UPSTREAM_MAJOR_MINOR="$(printf '%s\n' "$UPSTREAM_VER" | sed -nE 's/^v?([0-9]+\.[0-9]+)([.-]|$).*/\1/p' | head -n 1)"
+if [ -z "$UPSTREAM_MAJOR_MINOR" ]; then
+  echo "::warning::无法从上游版本 '$UPSTREAM_VER' 解析 major.minor，回退使用 6.2"
+  UPSTREAM_MAJOR_MINOR="6.2"
+fi
+OTA_VER="${UPSTREAM_MAJOR_MINOR}.${OTA_RUN}"
 RELEASE_TAG="daily-$(date -u +%Y%m%d)-$UPSTREAM_SHORT"
-echo "OTA 版本:     $OTA_VER (sequence=$OTA_SEQ)"
+echo "OTA 版本:     $OTA_VER (sequence=$OTA_SEQ，上游段=$UPSTREAM_MAJOR_MINOR)"
 echo "发布 tag:     $RELEASE_TAG"
 
 # ---------------------------------------------------------------------------
