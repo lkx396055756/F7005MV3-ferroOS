@@ -1,6 +1,6 @@
-# F7005MV3 FerroOS 手动构建
+# F7005MV3 FerroOS 自动构建（每 3 天）
 
-以 **Heroicus/FerroOS 上游 main 最新源码**为基础，手动触发编译适配 **中兴 ZXHN F7005MV3**
+以 **Heroicus/FerroOS 上游 main 最新源码**为基础，每 3 天自动编译适配 **中兴 ZXHN F7005MV3**
 （ZX279133，512 MiB RAM，256 MiB SPI-NAND）的 FerroOS 固件，多重门禁校验后自动发布 release。
 
 > 仅适用于 F7005MV3。不适用于 G100 / G100P / F7005MV / F7015TV3 等其它机型——
@@ -10,7 +10,7 @@
 ## 目录结构
 
 ```
-├── .github/workflows/build.yml            # GitHub Actions：仅手动触发（Run workflow）
+├── .github/workflows/build.yml            # GitHub Actions：每天触发，闸门限 3 天一次
 ├── build-daily.sh                         # 主脚本：拉源码 → 补丁 → 编译 → 门禁 → 发布
 ├── patch/0001-f7005mv3-board-support.patch # F7005MV3 板型能力补丁（PON 光信息链路）
 └── configs/ferroos-f7005mv3.defconfig      # F7005MV3 专用编译配置
@@ -20,15 +20,15 @@
 
 1. 在 GitHub 上新建一个仓库（如 `你的用户名/f7005mv3-daily`），把本目录全部内容推送上去。
 2. 仓库无需配置任何 Secret：workflow 使用内置 `GITHUB_TOKEN`（`permissions: contents: write`）。
-3. 打开仓库的 **Actions** 页 → `F7005MV3 build (manual)` → **Run workflow** 即可触发一次编译。
-   不设定时触发，完全按需构建，不消耗私有仓库的 Actions 自动时长。
+3. 打开仓库的 **Actions** 页确认已启用。此后每天 UTC 21:30（北京时间次日 05:30）触发，
+   由脚本内的间隔闸门保证**实际编译每 3 天最多一次**，失败不重置计时、次日自动重试。
 
 ## 运行逻辑
 
 | 环节 | 行为 |
 | --- | --- |
-| 触发方式 | 仅手动 `workflow_dispatch`，`FORCE_BUILD=1`：点一次即真编译一次，不受间隔/增量闸门拦截 |
-| 间隔闸门（脚本内置） | 若未来恢复定时触发，可用 `MIN_INTERVAL_DAYS=3` 限制每 3 天最多成功编译一次；失败不重置计时 |
+| 间隔闸门 | 距上次**成功**构建未满 3 天 → 跳过（不克隆源码、不消耗编译时长）；失败不重置计时，次日自动重试 |
+| 增量检查 | 上游 main commit 与补丁指纹均无变化 → 跳过本次（不消耗编译时长） |
 | 补丁应用 | 先 `git apply --check`；上游已删除/移动的文件自动 `--exclude`；其余冲突即失败，绝不编坏固件 |
 | 版本号 | 动态取自上游 `git describe --tags`（如 `FerroOS-v6.2.2-f7005mv3`），不写死 |
 | 配置门禁 | 设备 `zte_f7005mv3`、PON 运行时、LAN2-4 直连 GE 驱动、USB 存储、I2C 工具等缺一即失败；Wi-Fi/FTTR/Mini-OLT 套件被拉回即失败 |
@@ -37,7 +37,7 @@
 | 失败处理 | 自动发布 `failure-<run号>` release，附 `failure.log`（含上游 commit、磁盘/内存状态、日志尾部） |
 | 缓存 | dl / ccache / toolchain 经 `build-cache` release asset 往复，二次构建大幅提速 |
 
-**手动触发**：Actions → F7005MV3 build (manual) → Run workflow → Run workflow 确认。每次触发都会拉取上游 main 最新源码并编译发布。
+**手动触发**：Actions → F7005MV3 build (every 3 days) → Run workflow，可勾选 force（突破 3 天间隔与增量闸门强制编译）。
 
 ## 产物下载与校验
 
