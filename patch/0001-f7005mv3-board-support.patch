@@ -24,32 +24,6 @@ index e713edc..29a1c6a 100644
  
  ---
  
-diff --git a/docs/ci-workflows/build-matrix.yml b/docs/ci-workflows/build-matrix.yml
-index 3300ec4..07ebef4 100644
---- a/docs/ci-workflows/build-matrix.yml
-+++ b/docs/ci-workflows/build-matrix.yml
-@@ -278,6 +278,21 @@ jobs:
-                   "max_size_mb": 64,
-                   "needs_wed_overlay": False,
-               },
-+              "zte-f7005mv3": {
-+                  "id": "zte-f7005mv3",
-+                  "name": "ZTE ZXHN F7005MV3 (ZX279133 2.5G Wired + USB)",
-+                  "family": "zte",
-+                  "category_dir": "zte",
-+                  "build_mode": "in-tree-zte",
-+                  "openwrt_target": "zte",
-+                  "openwrt_subtarget": "zx279133",
-+                  "profile": "zte_f7005mv3",
-+                  "defconfig": "configs/ferroos-f7005mv3.defconfig",
-+                  "rust_target": "aarch64-unknown-linux-musl",
-+                  "artifact_patterns": ["*f7005mv3*-sysupgrade.bin", "*f7005mv3*.manifest"],
-+                  "max_size_mb": 64,
-+                  "needs_wed_overlay": False,
-+              },
-               "zte-g7615-132": {
-                   "id": "zte-g7615-132",
-                   "name": "ZTE ZXHN G7615 / G7615A (ZX279132 Syzygy Dual-UBI)",
 diff --git a/package/zte/zte-rs/crates/ferro-apid/src/ferro_vault.rs b/package/zte/zte-rs/crates/ferro-apid/src/ferro_vault.rs
 index ee13a67..10195b5 100644
 --- a/package/zte/zte-rs/crates/ferro-apid/src/ferro_vault.rs
@@ -510,19 +484,18 @@ index 93da16f..f25e25b 100644
      BOARD_G100P_17N6,
      BOARD_G7615V2,
 diff --git a/package/zte/zte-rs/crates/zte-hal/src/lib.rs b/package/zte/zte-rs/crates/zte-hal/src/lib.rs
-index 9ac49d8..46c03b4 100644
 --- a/package/zte/zte-rs/crates/zte-hal/src/lib.rs
 +++ b/package/zte/zte-rs/crates/zte-hal/src/lib.rs
-@@ -9,7 +9,8 @@ pub mod ports;
- 
- pub use boards::{
-     BoardProfile, FlashLayout, OpticalBusSpec, PortRole, PortSpec, PortSpeed, SocFamily,
--    ThermalCpuSpec, WifiSpec, ALL_BOARDS, BOARD_F7015TV3, BOARD_F7715TV3, BOARD_G100P_17N3_256M,
-+    ThermalCpuSpec, WifiSpec, ALL_BOARDS, BOARD_F7005MV3, BOARD_F7015TV3, BOARD_F7715TV3,
-+    BOARD_G100P_17N3_256M,
-     BOARD_G100P_17N6, BOARD_G100S_17N3, BOARD_G7615A_132, BOARD_G7615V2, BOARD_G7615_132,
-     BOARD_G7715V5, BOARD_TIANYI_TYFCA1_2P5G, BOARD_YOUHUA_PT1500_H01, BOARD_YOUHUA_PT1500_H10,
+@@ -11,7 +11,8 @@ pub mod ports;
+     effective_board_vid, ports_for_board_vid, smac0_owner_for_board_vid, BoardProfile,
+     FlashLayout, OpticalBusSpec, PortRole, PortSpec, PortSpeed, SocFamily, ThermalCpuSpec,
+-    WifiSpec, ALL_BOARDS, BOARD_F7015TV3, BOARD_F7715TV3, BOARD_G100P_17N3_256M, BOARD_G100P_17N6,
++    WifiSpec, ALL_BOARDS, BOARD_F7005MV3, BOARD_F7015TV3, BOARD_F7715TV3,
++    BOARD_G100P_17N3_256M, BOARD_G100P_17N6,
+     BOARD_G100S_17N3, BOARD_G7615A_132, BOARD_G7615V2, BOARD_G7615_132, BOARD_G7715V5,
+     BOARD_TIANYI_TYFCA1_2P5G, BOARD_YOUHUA_PT1500_H01, BOARD_YOUHUA_PT1500_H10,
      BOARD_YOUHUA_PT1570_H10_CT, BOARD_YOUHUA_PT1570_H10_CU, BOARD_YOUHUA_PT1570_R10_4GE,
+ };
 diff --git a/package/zte/zte-rs/crates/zte-ota/src/board.rs b/package/zte/zte-rs/crates/zte-ota/src/board.rs
 index bdaac1b..f90b40f 100644
 --- a/package/zte/zte-rs/crates/zte-ota/src/board.rs
@@ -682,40 +655,3 @@ index 63d7ca0b..2957920f 100644
 -RWTHsYhW8nq+Aqt1t8otNAOBNUAMat5+rEq3CYv/0QBRBwuID3LHo+8n
 +untrusted comment: F7005MV3 self-hosted OTA Release Key
 +RWRjk9DpJmQsX7pEV1kgaYZDNpKV+5v5/zVRarTaPai/JpwpGqyKP1O+
-diff --git a/package/zte/ferro-web/Makefile b/package/zte/ferro-web/Makefile
-index 3fd5388f..367c0901 100644
---- a/package/zte/ferro-web/Makefile
-+++ b/package/zte/ferro-web/Makefile
-@@ -36,6 +36,7 @@ define Build/Compile
- 		$(CP) $(CURDIR)/index.html $(PKG_BUILD_DIR)/dist/; \
- 		$(CP) $(CURDIR)/src/. $(PKG_BUILD_DIR)/dist/; \
- 	fi
-+	@gzip -9 -n -c $(PKG_BUILD_DIR)/dist/views/lab/index.js > $(PKG_BUILD_DIR)/dist/views/lab/index.js.gz
- endef
- 
- define Package/ferro-web/install
-diff --git a/package/zte/ferro-web/dist/views/lab/index.js b/package/zte/ferro-web/dist/views/lab/index.js
-index 555a0708..5c03c745 100644
---- a/package/zte/ferro-web/dist/views/lab/index.js
-+++ b/package/zte/ferro-web/dist/views/lab/index.js
-@@ -46,7 +46,7 @@ export function summarizeWindowHealth(frames){let hwSum=0;let totSum=0;let maxRx
- if(num(f?.wan_rx_kbps)!==null)maxRxK=Math.max(maxRxK,+f.wan_rx_kbps);if(num(f?.wan_tx_kbps)!==null)maxTxK=Math.max(maxTxK,+f.wan_tx_kbps);const rxOpt=num(f?.optical_rx_dbm);if(rxOpt!==null){minOpt=Math.min(minOpt,rxOpt);maxOpt=Math.max(maxOpt,rxOpt);optN+=1}
- drops+=Math.max(0,num(f?.ppu_red_drop_delta)??0);ofo+=Math.max(0,num(f?.tcp_ofo_delta)??0);syncErr+=Math.max(0,num(f?.zcam_sync_err_delta)??0);}
- const hwRatio=totSum>0?fmtHwOffloadRatio(hwSum,totSum):null;const seen=(k)=>frames.some((f)=>num(f?.[k])!==null);const amount=(k,n)=>seen(k)?fi(n):'—';const optDelta=optN>=2?(maxOpt-minOpt)/2:optN===1?0:null;return{hwText:hwRatio?hwRatio.text:'--',hwTone:hwRatio?hwRatio.tone:'muted',hwSub:totSum>0?'硬件卸载连接数 / 总连接数，并非流量占比':'暂无活跃连接样本',peakText:maxRxK!==null?`↓ ${fmtBitRate(maxRxK*1000)}`:'--',peakSub:maxTxK!==null?`窗口峰值上行 ↑ ${fmtBitRate(maxTxK*1000)}`:'--',optText:optDelta!==null?`±${optDelta.toFixed(2)} dBm`:'未接入光口',optTone:optDelta===null?'muted':optDelta>1.2?'warn':'ok',optSub:optN>0?`极值区间 ${minOpt.toFixed(2)} ~ ${maxOpt.toFixed(2)} dBm`:'纯以太网或无光功率样本',errText:`${amount('ppu_red_drop_delta',drops)} RED 丢弃 · ${amount('tcp_ofo_delta',ofo)} TCP 乱序入队`,errTone:drops>0||syncErr>0?'warn':seen('ppu_red_drop_delta')&&seen('zcam_sync_err_delta')?'ok':'muted',errSub:`流表同步错误 ${amount('zcam_sync_err_delta',syncErr)} · 仅统计有效采样`}}
--function buildBlackbox(ctx,bb,act){const{data,src:bbSrc,fol,selSeq,tMode,m4:bbM4,play,err,loading}=bb;const frames=arr(data?.frames);const n=frames.length;const frz=data?.freeze||{};const fid=frz.freeze_id||1;const capture=captureState(frz);const preC=+(frz.pre_trigger_count||0);const hasFrz=Boolean(frz.freeze_id>0||preC+postC>0);const src=data?.source==='freeze'||bbSrc==='freeze'?'freeze':'ring';const replay=ctx.api?.isReplayMode?.()===true||ctx.store?.getState?.()?.viewMode==='replay';const axis=timeAxis(frames);const fIdx=frz.trigger_seq>0?frames.findIndex((f)=>+f.seq===+frz.trigger_seq):-1;const aIdx=[];const sentinelHits=Array.from({length:SENTINELS.length},()=>({count:0,lastIdx:-1}));for(let i=0;i<n;i+=1){const mask=+(frames[i]?.anomaly_flags||0);if(mask){aIdx.push(i);for(let b=0;b<SENTINELS.length;b+=1){if(mask&(1<<b)){sentinelHits[b].count+=1;sentinelHits[b].lastIdx=i}}}}
-+function buildBlackbox(ctx,bb,act){const{data,src:bbSrc,fol,selSeq,tMode,m4:bbM4,play,err,loading}=bb;const frames=arr(data?.frames);const n=frames.length;const frz=data?.freeze||{};const fid=frz.freeze_id||1;const capture=captureState(frz);const preC=+(frz.pre_trigger_count||0);const postC=+(frz.post_trigger_count||0);const hasFrz=Boolean(frz.freeze_id>0||preC+postC>0);const src=data?.source==='freeze'||bbSrc==='freeze'?'freeze':'ring';const replay=ctx.api?.isReplayMode?.()===true||ctx.store?.getState?.()?.viewMode==='replay';const axis=timeAxis(frames);const fIdx=frz.trigger_seq>0?frames.findIndex((f)=>+f.seq===+frz.trigger_seq):-1;const aIdx=[];const sentinelHits=Array.from({length:SENTINELS.length},()=>({count:0,lastIdx:-1}));for(let i=0;i<n;i+=1){const mask=+(frames[i]?.anomaly_flags||0);if(mask){aIdx.push(i);for(let b=0;b<SENTINELS.length;b+=1){if(mask&(1<<b)){sentinelHits[b].count+=1;sentinelHits[b].lastIdx=i}}}}
- let sIdx=n?n-1:0;if(n&&selSeq!=null){const k=frames.findIndex((x)=>+x.seq===+selSeq);if(k>=0)sIdx=k}
- const root=D('stack');const expSrc=src;const expBtn=(fmt,s,label,cls='')=>{const b=h('button',{type:'button',class:`btn${cls?` ${cls}`:''}`,onClick:async()=>{b.disabled=true;try{await act.onExp(fmt,s,fid);}finally{b.disabled=false}}},label);return b};const exportHeroBtn=expBtn('json',expSrc,[renderUiIconSvg('down',15),src==='freeze'?capture.label:'导出诊断包'],'');const captureLabel=S('t-caption',frz.active?capture.progress:'捕获当前现场');const captureHeroBtn=h('button',{type:'button',class:'btn btn-primary blackbox-capture-cta',style:{height:'40px',padding:'0 22px',fontSize:'14px',fontWeight:'600'},disabled:replay||loading||frz.active===true,onClick:()=>act.onFreeze(hasFrz)},renderUiIconSvg('stopwatch',16),captureLabel);const ramKb=(v)=>num(v)==null?'—':Math.round(Number(v)/1024);const rKb=ramKb(data?.ring_ram_bytes);const fKb=ramKb(data?.freeze_ram_bytes);const nand=num(data?.nand_writes);const heroTop=D('spread blackbox-hero-bar',D('stack',D('row',h('h2',{class:'section-title'},'17 分钟内存环形黑盒子'),rb(n?'info':'muted',n?`${fi(n)} 帧 · ${fspan(axis.span)}`:'暂无采样帧'),rb('muted',`环形缓冲 ${rKb} KB · 闪存写入 ${nand==null?'—':fi(nand)} 次`)),h('p',{class:'section-sub'},'记录窗口内的全链路吞吐、光路功率、无线状态与硬件转发指标，网络波动瞬间一键定格现场。')),D('row',hasFrz?subtabs([['ring','实时环形窗口 (17m)'],['freeze',`已定格快照 #${fid}`]],src,act.onSrc):null,exportHeroBtn,captureHeroBtn));if(err)root.appendChild(actAlert('danger','黑盒子帧读取异常',err,'重试读取',()=>act.onReload(true)));if(!n){root.appendChild(renderCard(null,D('stack',heroTop,D('empty-box',src==='freeze'?'当前定格快照窗口暂无采样帧。':'正在初始化每秒无损内存环形采样…'),replay?D('row',B('恢复实时跟随',act.onLive,'btn-primary')):null)));return root}
- let paused=!fol||replay;const curB=S('badge badge-info mono');const offB=S('badge badge-muted mono');const tSlot=S();const aSlot=S();const liveResumeBtn=B('恢复实时跟随',act.onLive,'btn-primary',{style:{display:paused?'inline-flex':'none'}});const ms=[['处理器占用','info'],['可用物理内存','ok'],['WAN 实时吞吐','info'],['硬件加速连接','ok'],['光路收光功率','neutral']].map(([l,t])=>{const val=D('stat-value mono','--');const sub=D('stat-sub','--');return{el:D(`stat-tile stat-${t}`,D('stat-label',l),val,sub),val,sub}});const slider=h('input',{type:'range',class:'bb-slider','aria-label':'回放时间轴定位'});slider.min='0';slider.max=String(Math.max(0,n-1));slider.step='1';slider.value=String(sIdx);const marks=aIdx.map((i)=>{const f=frames[i];const t=anomTone(f.anomaly_flags);const col=t==='danger'?'var(--red-dot)':t==='warn'?'var(--amber-dot)':'var(--blue)';return h('button',{type:'button',class:'bb-mark',title:`帧 #${f.seq} (${fclk(f.ts_sec)})`,'aria-label':`跳转至异常帧 #${f.seq}`,onClick:()=>pickIdx(i,true,true,true),style:{left:`${(axis.ratio(i)*100).toFixed(3)}%`,background:col}});});if(fIdx>=0&&fIdx<n)marks.push(h('span',{class:'bb-mark-frz',title:`快照定格点 #${frz.trigger_seq}`,style:{left:`${(axis.ratio(fIdx)*100).toFixed(3)}%`}}));const tCur=h('span',{class:'bb-cursor',style:{left:`${(axis.ratio(sIdx)*100).toFixed(3)}%`}});const track=D('bb-track',...marks,tCur);const mkS=(label,color,get,fmt,dash=false)=>({label,color,get,fmt,dash,fill:!dash});const m4=['wan','optical','flow'].includes(bbM4)?bbM4:frames.some((f)=>num(f.wan_rx_kbps,f.wan_tx_kbps)!==null)?'wan':frames.some((f)=>num(f.optical_rx_dbm)!==null)?'optical':'flow';const s4=m4==='wan'?{title:'WAN 吞吐趋势 (Mbps)',unit:'Mbps',minB:0,series:[mkS('下行','var(--chart-down)',(f)=>(f.wan_rx_kbps!=null?+f.wan_rx_kbps /1000:null),(v)=>`下行 ${v.toFixed(1)}M`),mkS('上行','var(--chart-up)',(f)=>(f.wan_tx_kbps!=null?+f.wan_tx_kbps /1000:null),(v)=>`上行 ${v.toFixed(1)}M`,true)]}:m4==='flow'?{title:'高速流分类槽占用',unit:'槽',minB:0,series:[mkS('已用槽位','var(--blue)',(f)=>f.zcam_used,(v)=>`${fi(v)} 槽`)]}:{title:'光路收光功率 (dBm)',unit:'dBm',minB:-32,maxB:-5,series:[mkS('收光功率','var(--blue)',(f)=>f.optical_rx_dbm,(v)=>`${v.toFixed(2)} dBm`)]};const onCh=(i,drag)=>(i===null?drawTbl():pickIdx(i,!drag,true,true));const charts=[{title:'处理器与软中断 (%)',unit:'%',minB:0,maxB:100,series:[mkS('总占用','var(--chart-down)',frameCpu,(v)=>`${v.toFixed(1)}%`),mkS('软中断','var(--amber-dot)',(f)=>f.cpu_softirq_pct,(v)=>`软中断 ${v.toFixed(1)}%`,true)]},{title:'可用物理内存 (MB)',unit:'MB',minB:0,series:[mkS('可用内存','var(--chart-up)',fMemMb,(v)=>`${v} MB`)]},{title:'活跃连接与硬件转发 (条)',unit:'条',minB:0,series:[mkS('总连接','var(--amber-dot)',(f)=>f.ct_total,(v)=>`总计 ${fi(v)}`,true),mkS('硬件转发','var(--chart-down)',(f)=>f.ct_hw_offload,(v)=>`硬解 ${fi(v)}`)]},s4].map((c)=>buildChart({...c,frames,axis,fIdx,onPick:onCh}));const tbody=h('tbody');const tCnt=S('hint mono');let curMode=tMode||(aIdx.length?'anomaly':'cursor');const td=(v,m=1,cls='')=>h('td',m||cls?{class:`${m?'mono':''}${m&&cls?' ':''}${cls}`}:null,v);function drawTbl(){clearEl(tbody);const list=[];if(curMode==='anomaly'){for(let i=aIdx.length-1;i>=0&&list.length<60;i-=1)list.push(aIdx[i]);tCnt.textContent=list.length?`共 ${aIdx.length} 帧异常记录`:'窗口内零异常帧'}else if(curMode==='latest'){for(let i=n-1;i>=Math.max(0,n-30);i-=1)list.push(i);tCnt.textContent=`最新 ${list.length} 帧`}else{const e=Math.min(n-1,Math.max(0,sIdx-12)+24);const s=Math.max(0,e-24);for(let i=e;i>=s;i-=1)list.push(i);tCnt.textContent=`帧 #${frames[sIdx]?.seq??'--'} 前后 ${list.length} 帧`}
-diff --git a/package/zte/ferro-web/src/views/lab/index.js b/package/zte/ferro-web/src/views/lab/index.js
-index 56f902d0..8e2ff7af 100644
---- a/package/zte/ferro-web/src/views/lab/index.js
-+++ b/package/zte/ferro-web/src/views/lab/index.js
-@@ -1051,6 +1051,7 @@ function buildBlackbox(ctx, bb, act) {
-   const fid = frz.freeze_id || 1;
-   const capture = captureState(frz);
-   const preC = +(frz.pre_trigger_count || 0);
-+  const postC = +(frz.post_trigger_count || 0);
-   const hasFrz = Boolean(frz.freeze_id > 0 || preC + postC > 0);
-   const src = data?.source === 'freeze' || bbSrc === 'freeze' ? 'freeze' : 'ring';
-   const replay = ctx.api?.isReplayMode?.() === true || ctx.store?.getState?.()?.viewMode === 'replay';
