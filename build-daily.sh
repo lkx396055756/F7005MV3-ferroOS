@@ -34,6 +34,7 @@ UPSTREAM_REPO="https://github.com/Heroicus/FerroOS.git"
 BUILD_DIR="$PWD"
 SRC_DIR="$BUILD_DIR/src"
 PATCH_FILE="$BUILD_DIR/patch/0001-f7005mv3-board-support.patch"
+FIREWALL_PATCH_FILE="$BUILD_DIR/patch/0002-fix-firewall-web.patch"
 DEFCONFIG_FILE="$BUILD_DIR/configs/ferroos-f7005mv3.defconfig"
 STATE_RELEASE="build-state"
 CACHE_RELEASE="build-cache"
@@ -151,7 +152,7 @@ git clone "$UPSTREAM_REPO" "$SRC_DIR"
 UPSTREAM_COMMIT="$(git -C "$SRC_DIR" rev-parse HEAD)"
 UPSTREAM_SHORT="$(git -C "$SRC_DIR" rev-parse --short HEAD)"
 UPSTREAM_VER="$(git -C "$SRC_DIR" describe --tags --abbrev=7 HEAD 2>/dev/null || echo "main-$UPSTREAM_SHORT")"
-PATCH_HASH="$(sha256sum "$PATCH_FILE" "$DEFCONFIG_FILE" | sha256sum | awk '{print $1}')"
+PATCH_HASH="$(sha256sum "$PATCH_FILE" "$FIREWALL_PATCH_FILE" "$DEFCONFIG_FILE" | sha256sum | awk '{print $1}')"
 echo "上游 commit:  $UPSTREAM_COMMIT"
 echo "上游版本:     $UPSTREAM_VER"
 echo "补丁指纹:     $PATCH_HASH"
@@ -271,6 +272,15 @@ else
   git apply "${EXCLUDES[@]}" "$PATCH_FILE"
   echo "补丁干净应用"
 fi
+
+# 上游 6.5.0/6.6.0 防火墙页面修复：规则 id 用 option name、清空防火墙页 SSE 订阅、LAN Guard 懒加载
+if ! git apply --check "$FIREWALL_PATCH_FILE" 2>/dev/null; then
+  echo "::error::防火墙页面修复补丁与上游 $UPSTREAM_SHORT 冲突"
+  git apply --check "$FIREWALL_PATCH_FILE" || true
+  exit 1
+fi
+git apply "$FIREWALL_PATCH_FILE"
+echo "防火墙页面修复补丁干净应用"
 
 # ---------------------------------------------------------------------------
 step "6/12 配置并安装 defconfig"
